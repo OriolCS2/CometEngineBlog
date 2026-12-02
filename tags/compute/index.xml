@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Compute on Comet Engine Blog</title><link>https://OriolCS2.github.io/CometEngineBlog/tags/compute/</link><description>Recent content in Compute on Comet Engine Blog</description><generator>Hugo -- gohugo.io</generator><language>en-us</language><lastBuildDate>Wed, 02 Dec 2026 10:30:00 +0100</lastBuildDate><atom:link href="https://OriolCS2.github.io/CometEngineBlog/tags/compute/index.xml" rel="self" type="application/rss+xml"/><item><title>A Hundred Thousand Particles (Part 2): Moving It to the GPU</title><link>https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/</link><pubDate>Wed, 02 Dec 2026 10:30:00 +0100</pubDate><guid>https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/</guid><description>&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/cover.png" alt="Featured image of post A Hundred Thousand Particles (Part 2): Moving It to the GPU" /&gt;&lt;p&gt;&lt;a class="link" href="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-1-the-rewrite/" &gt;Last Wednesday&lt;/a&gt; ended at 100,000 particles in 2.7 ms on the CPU. That is a good number. It is also 2.7 ms of a CPU doing arithmetic on arrays, which is the kind of work a GPU is built for.&lt;/p&gt;
+&lt;p&gt;So 2.8 added a &lt;strong&gt;Simulation Mode&lt;/strong&gt; dropdown. Set it to GPU and the entire simulation moves.&lt;/p&gt;
+&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/gpu-inspector.png"
+width="544"
+height="878"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/gpu-inspector_hu_c9ec675a3147f9c3.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/gpu-inspector_hu_3d519d4e9be51cbb.png 1024w"
+loading="lazy"
+alt="The particle inspector with Simulation Mode set to GPU"
+class="gallery-image"
+data-flex-grow="61"
+data-flex-basis="148px"
+&gt;&lt;/p&gt;
+&lt;h2 id="compute-shaders-briefly"&gt;Compute shaders, briefly
+&lt;/h2&gt;&lt;p&gt;If you have not written one, a compute shader is a program that runs on the GPU but does not draw anything. There are no vertices and no pixels, just &amp;ldquo;run this function a hundred thousand times in parallel, here is a buffer, do maths on it&amp;rdquo;.&lt;/p&gt;
+&lt;p&gt;That is an almost perfect description of a particle update. Every particle does the same arithmetic on different data, and no particle depends on any other.&lt;/p&gt;
+&lt;p&gt;Comet exposes compute through the render hardware abstraction, gated behind &lt;code&gt;IRenderHardware::SupportsCompute()&lt;/code&gt;. It is available on Vulkan and on desktop OpenGL 4.3+. It is &lt;strong&gt;not&lt;/strong&gt; available on OpenGL ES or on the web, and that constraint shapes everything below.&lt;/p&gt;
+&lt;h2 id="three-kernels"&gt;Three kernels
+&lt;/h2&gt;&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/kernels.png"
+width="1100"
+height="546"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/kernels_hu_568b6fc145c822b6.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/kernels_hu_58e628a6b39a9c48.png 1024w"
+loading="lazy"
+alt="The three compute kernels and the indirect draw"
+class="gallery-image"
+data-flex-grow="201"
+data-flex-basis="483px"
+&gt;&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Emit&lt;/strong&gt; spawns new particles, taking indices off a free list held on the GPU.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Update&lt;/strong&gt; runs every property module: lifetime, velocity, forces, limit velocity, size, colour and rotation over lifetime and by speed, texture sheet animation. All of it, in one dispatch.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Compact&lt;/strong&gt; is the interesting one. After an update, some particles died. The survivors need to be gathered into a contiguous alive list, and the naive way, where each thread atomically appends itself, produces a list in whatever order the atomics happened to land. That order is essentially random and it changes every frame.&lt;/p&gt;
+&lt;p&gt;Comet instead compacts with a &lt;strong&gt;prefix sum&lt;/strong&gt;, which preserves order. The alive list stays sorted oldest-first, deterministically.&lt;/p&gt;
+&lt;p&gt;That one decision buys two things. &lt;strong&gt;Force Respawn&lt;/strong&gt; mode can recycle the actual oldest particle, because it knows which one that is. And both CHUNK sort modes become free, since sorting front-to-back or back-to-front is just walking the alive list forwards or backwards.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Draw&lt;/strong&gt; is a single &lt;code&gt;DrawIndirect&lt;/code&gt;. The vertex shader reads the particle pool and the alive list and expands each entry into a quad on the fly.&lt;/p&gt;
+&lt;h2 id="what-that-last-part-means"&gt;What that last part means
+&lt;/h2&gt;&lt;p&gt;The draw arguments, including how many particles to draw, live in a GPU buffer written by the compute kernels. The CPU issues one indirect draw call and never learns the count.&lt;/p&gt;
+&lt;p&gt;No particle data is read back. Nothing crosses the bus in the wrong direction. The CPU&amp;rsquo;s entire per-frame involvement with a GPU-simulating system is to dispatch three kernels and issue one indirect draw.&lt;/p&gt;
+&lt;p&gt;This is why the counts get absurd. The budget is &lt;strong&gt;256,000 particles per system and 2 million in total&lt;/strong&gt;, and those are budget numbers rather than performance cliffs.&lt;/p&gt;
+&lt;h2 id="real-numbers-from-writing-this-post"&gt;Real numbers, from writing this post
+&lt;/h2&gt;&lt;p&gt;I set a system to GPU mode with a 50,000 particle maximum while preparing these images, and asked the editor what it was actually doing.&lt;/p&gt;
+&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/measured.png"
+width="1100"
+height="520"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/measured_hu_5bd12701106fb062.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/measured_hu_e42044e861044ef0.png 1024w"
+loading="lazy"
+alt="The editor reporting the live status of a GPU particle system"
+class="gallery-image"
+data-flex-grow="211"
+data-flex-basis="507px"
+&gt;&lt;/p&gt;
+&lt;div class="highlight"&gt;&lt;div class="chroma"&gt;
+&lt;table class="lntable"&gt;&lt;tr&gt;&lt;td class="lntd"&gt;
+&lt;pre tabindex="0" class="chroma"&gt;&lt;code&gt;&lt;span class="lnt"&gt;1
+&lt;/span&gt;&lt;span class="lnt"&gt;2
+&lt;/span&gt;&lt;span class="lnt"&gt;3
+&lt;/span&gt;&lt;span class="lnt"&gt;4
+&lt;/span&gt;&lt;span class="lnt"&gt;5
+&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;
+&lt;td class="lntd"&gt;
+&lt;pre tabindex="0" class="chroma"&gt;&lt;code class="language-fallback" data-lang="fallback"&gt;&lt;span class="line"&gt;&lt;span class="cl"&gt;requestedMode = gpu
+&lt;/span&gt;&lt;/span&gt;&lt;span class="line"&gt;&lt;span class="cl"&gt;simulatingOnGpu = true
+&lt;/span&gt;&lt;/span&gt;&lt;span class="line"&gt;&lt;span class="cl"&gt;backendSupportsCompute = true
+&lt;/span&gt;&lt;/span&gt;&lt;span class="line"&gt;&lt;span class="cl"&gt;gpuCapacity = 50000
+&lt;/span&gt;&lt;/span&gt;&lt;span class="line"&gt;&lt;span class="cl"&gt;gpuBytes = 4876888
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+&lt;/div&gt;
+&lt;/div&gt;&lt;p&gt;50,000 particles in &lt;strong&gt;4.88 MB&lt;/strong&gt;, about 97 bytes each, against 169 bytes on the CPU path. The GPU layout is tighter because several CPU-side bookkeeping fields have no equivalent when the pool manages itself.&lt;/p&gt;
+&lt;p&gt;That readout comes from the &lt;code&gt;particle_get_status&lt;/code&gt; tool, and the same information is shown live in the Inspector, which matters for the next section.&lt;/p&gt;
+&lt;h2 id="gpu-mode-is-a-request"&gt;GPU mode is a request
+&lt;/h2&gt;&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/fallback.png"
+width="1100"
+height="488"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/fallback_hu_d53e528f26a225d.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/a-hundred-thousand-particles-part-2-moving-it-to-the-gpu/fallback_hu_1dcd0ec53757877e.png 1024w"
+loading="lazy"
+alt="A system falling back to the CPU path"
+class="gallery-image"
+data-flex-grow="225"
+data-flex-basis="540px"
+&gt;&lt;/p&gt;
+&lt;p&gt;The whole feature rests on one design decision. &lt;strong&gt;Setting Simulation Mode to GPU tells Comet that you would like the system to run on the GPU.&lt;/strong&gt; It does not guarantee that it will.&lt;/p&gt;
+&lt;p&gt;A system silently keeps simulating on the CPU when:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;the backend has no compute support, so OpenGL ES, WebGL or older desktop GL&lt;/li&gt;
+&lt;li&gt;the compute kernels were not baked into this build&lt;/li&gt;
+&lt;li&gt;the global GPU particle budget is already spent&lt;/li&gt;
+&lt;li&gt;the system uses an authoring feature the kernels cannot reproduce faithfully&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The word to pay attention to in that last one is &amp;ldquo;faithfully&amp;rdquo;. The kernels might be able to produce something close, but if a GPU path would produce a slightly different result from the CPU path, Comet takes the CPU path. A particle effect that looks different on a phone than on a desktop is a bug you will find at the worst possible moment.&lt;/p&gt;
+&lt;p&gt;Three things always stay on the CPU:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;Individual render mode&lt;/strong&gt;, which depth-sorts every particle against the other renderers in its layer. That needs positions back on the CPU each frame, which defeats the whole point. Use Chunk, which now sorts on the GPU for free.&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Sprite lists whose frames span more than one texture.&lt;/strong&gt;&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;UI particles.&lt;/strong&gt;&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;And the system tells you. The Inspector reports where it is really simulating, not what you asked for. Without that I do not think a silent fallback would be acceptable.&lt;/p&gt;
+&lt;h2 id="was-it-worth-it"&gt;Was it worth it?
+&lt;/h2&gt;&lt;p&gt;For most 2D games, honestly, no. If your biggest effect is two thousand particles, the CPU path handles it in well under a millisecond and the GPU path adds nothing.&lt;/p&gt;
+&lt;p&gt;It was worth it for two reasons. Ambient effects at counts that were previously impossible, like rain across a whole level, a snowfield, or a hundred thousand drifting embers, are now cheap enough to just leave running. And building it forced compute and indirect drawing into the render hardware abstraction properly, which is infrastructure everything else can now use.&lt;/p&gt;
+&lt;hr&gt;
+&lt;p&gt;Next Wednesday: how you find out any of this. The profiler, with flame graphs, deep script profiling down to individual branches, auto-stop on a frame spike, and attaching the editor&amp;rsquo;s profiler to a game running as a standalone build.&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Comments and questions welcome ;)&lt;/em&gt;&lt;/p&gt;</description></item></channel></rss>
