@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Audio on Comet Engine Blog</title><link>https://OriolCS2.github.io/CometEngineBlog/tags/audio/</link><description>Recent content in Audio on Comet Engine Blog</description><generator>Hugo -- gohugo.io</generator><language>en-us</language><lastBuildDate>Wed, 16 Dec 2026 10:30:00 +0100</lastBuildDate><atom:link href="https://OriolCS2.github.io/CometEngineBlog/tags/audio/index.xml" rel="self" type="application/rss+xml"/><item><title>Making Noise</title><link>https://OriolCS2.github.io/CometEngineBlog/p/making-noise/</link><pubDate>Wed, 16 Dec 2026 10:30:00 +0100</pubDate><guid>https://OriolCS2.github.io/CometEngineBlog/p/making-noise/</guid><description>&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/cover.png" alt="Featured image of post Making Noise" /&gt;&lt;p&gt;Audio is usually the last system anyone adds, and then you wish you had added it first. A game with no sound feels broken in a way that is hard to explain and very easy to notice. You press a button and nothing answers you, and the whole thing feels like a diagram of a game instead of a game.&lt;/p&gt;
+&lt;p&gt;Comet&amp;rsquo;s audio runs on &lt;strong&gt;SoLoud&lt;/strong&gt;, a small C++ audio library with a permissive licence. It does its job and it does not try to be a whole ecosystem, which is what I wanted.&lt;/p&gt;
+&lt;h2 id="playing-something"&gt;Playing something
+&lt;/h2&gt;&lt;p&gt;You need two things. An &lt;strong&gt;Audio Source&lt;/strong&gt; on the entity making the noise, and an &lt;strong&gt;Audio Listener&lt;/strong&gt; on the entity hearing it, which is normally the camera.&lt;/p&gt;
+&lt;p&gt;Point the source at an Audio Clip, tick &lt;code&gt;Play On Awake&lt;/code&gt;, and that is it. From script you have &lt;code&gt;Play()&lt;/code&gt;, &lt;code&gt;Stop()&lt;/code&gt;, &lt;code&gt;Pause()&lt;/code&gt;, and &lt;code&gt;PlayOneShot&lt;/code&gt; for sounds that should overlap instead of interrupting each other.&lt;/p&gt;
+&lt;p&gt;That last one matters more than it looks. A footstep that cuts off the previous footstep sounds wrong straight away, and changing one call fixes it.&lt;/p&gt;
+&lt;h2 id="the-mixer"&gt;The mixer
+&lt;/h2&gt;&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/mixer.png"
+width="1074"
+height="614"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/mixer_hu_6aefbac501195215.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/making-noise/mixer_hu_7c1b379148d4c27d.png 1024w"
+loading="lazy"
+alt="The Audio Mixer panel"
+class="gallery-image"
+data-flex-grow="174"
+data-flex-basis="419px"
+&gt;&lt;/p&gt;
+&lt;p&gt;The Audio Mixer got a visual rework in 2.8. Only the visuals, the routing underneath is the same as before. It is the panel that turns a pile of individual sounds into something you can control.&lt;/p&gt;
+&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/routing.png"
+width="1100"
+height="410"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/routing_hu_2719529cfac1e71d.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/making-noise/routing_hu_3dc34bf99ea5c715.png 1024w"
+loading="lazy"
+alt="How sources route into groups"
+class="gallery-image"
+data-flex-grow="268"
+data-flex-basis="643px"
+&gt;&lt;/p&gt;
+&lt;p&gt;Sources route into &lt;strong&gt;groups&lt;/strong&gt;, groups route into other groups, and everything ends at &lt;strong&gt;Master&lt;/strong&gt;. If you put every footstep, impact and explosion into an &lt;code&gt;SFX&lt;/code&gt; group, one slider controls all of them. That is what groups are for.&lt;/p&gt;
+&lt;p&gt;The part that goes beyond volume sliders is &lt;strong&gt;layouts&lt;/strong&gt;. A layout is a saved snapshot of the whole mixer state, and you can switch between layouts at runtime. I use an &lt;code&gt;Underwater&lt;/code&gt; layout that ducks the highs and pushes the reverb, a &lt;code&gt;Paused&lt;/code&gt; layout that drops everything except the UI, and a &lt;code&gt;LowHealth&lt;/code&gt; layout that thins out the music. Switching layout is one call, and it is how the audio reacts to what is happening in the game instead of just playing.&lt;/p&gt;
+&lt;h2 id="effects"&gt;Effects
+&lt;/h2&gt;&lt;p&gt;Every group can have effects: echo, reverb, filters and a few others.&lt;/p&gt;
+&lt;p&gt;Reverb is the one that earns its cost. The same footstep clip played dry, and then played through a reverb with a large room size, sounds like two completely different places. You do not need a separate set of cave footsteps, you need one footstep and a room.&lt;/p&gt;
+&lt;p&gt;In 2.0 I tidied up the effect parameters quite a lot. &lt;code&gt;AudioEffectEcho&lt;/code&gt; gained a &lt;code&gt;filter&lt;/code&gt;, and reverb gained &lt;code&gt;width&lt;/code&gt;, &lt;code&gt;damp&lt;/code&gt;, &lt;code&gt;roomSize&lt;/code&gt;, &lt;code&gt;freeze&lt;/code&gt; and &lt;code&gt;wetMix&lt;/code&gt;. I also removed a long list of parameters that did nothing useful, together with a few effects (Chorus, Compressor, Fader) that were not carrying their weight. I would rather have fewer knobs and have all of them do something.&lt;/p&gt;
+&lt;h2 id="3d-audio-in-2d"&gt;3D audio in 2D
+&lt;/h2&gt;&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/threed.png"
+width="1100"
+height="410"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/threed_hu_fd10093d3cc5e85b.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/making-noise/threed_hu_b9f255ff830799ac.png 1024w"
+loading="lazy"
+alt="A 3D audio source in a 2D scene"
+class="gallery-image"
+data-flex-grow="268"
+data-flex-basis="643px"
+&gt;&lt;/p&gt;
+&lt;p&gt;This sounds like a contradiction, and it is one of the features that gives back the most for the least work.&lt;/p&gt;
+&lt;p&gt;Mark an Audio Source as 3D and it gets a world position and a rolloff curve. The listener has a world position too. Comet works out the rest, taking the stereo panning from the horizontal offset and the volume from the distance.&lt;/p&gt;
+&lt;p&gt;A machine humming off to the left of the screen sounds like it is off to the left. Walk towards it and it gets louder. You do not write any of that.&lt;/p&gt;
+&lt;p&gt;The rolloff curve is worth tuning instead of leaving it at the default. Linear rolloff is rarely right, because real sound falls off fast when you are close and slowly when you are far away, and a curve shaped like that sounds much more natural.&lt;/p&gt;
+&lt;p&gt;Keep UI sounds and music in 2D. A menu click that pans because the camera happens to be off centre is a bug, and it is one that people find really disorienting.&lt;/p&gt;
+&lt;h2 id="import-settings"&gt;Import settings
+&lt;/h2&gt;&lt;p&gt;&lt;img src="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/import.png"
+width="1100"
+height="462"
+srcset="https://OriolCS2.github.io/CometEngineBlog/p/making-noise/import_hu_a25319d5251dc8ba.png 480w, https://OriolCS2.github.io/CometEngineBlog/p/making-noise/import_hu_5cd4bf16b539c006.png 1024w"
+loading="lazy"
+alt="Per platform import settings for a clip"
+class="gallery-image"
+data-flex-grow="238"
+data-flex-basis="571px"
+&gt;&lt;/p&gt;
+&lt;p&gt;Every clip has import settings, and they are set &lt;strong&gt;per platform&lt;/strong&gt;, which matters more than it sounds.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Preload&lt;/strong&gt; decodes the clip up front and keeps it in memory. That is right for short, frequent sounds: footsteps, hits, UI. No disk access at play time and no decode hitch.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Stream&lt;/strong&gt; decodes as it plays. That is right for long, infrequent things: music, ambience, long dialogue.&lt;/p&gt;
+&lt;p&gt;Getting these the wrong way round is a classic. Preloading a five minute music track means decoding several minutes of audio into RAM before the main menu appears. Streaming a footstep means a disk seek every time the player takes a step.&lt;/p&gt;
+&lt;p&gt;The per platform part is the important one. A desktop build can afford to preload generously. A mobile or web build cannot. Being able to say &amp;ldquo;preload on desktop, stream on Android&amp;rdquo; for the same clip, without keeping two versions of the asset, is exactly the kind of thing that stops platform work from being miserable.&lt;/p&gt;
+&lt;h2 id="small-things-that-took-real-time"&gt;Small things that took real time
+&lt;/h2&gt;&lt;p&gt;The audio work that took me longest was not the interesting part.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;A volume slider on the clip preview.&lt;/strong&gt; When you click an audio asset, the inspector plays it. Until 2.0 it always played at full volume. Adding the slider was trivial, but it took me an embarrassingly long time to notice that it needed one, because my system volume was always already set for whatever I was working on.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Removing a mixer group from a source.&lt;/strong&gt; You could assign a group. You could not remove it again. That shipped like that, and the fix is in the 2.0 fixed list under a very short line.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Making the panel stop looking like a debug tool.&lt;/strong&gt; The 2.8 rework changed no functionality at all. It only stopped looking like something I had built for myself, which is real work even though it gives you nothing to put in a feature list.&lt;/p&gt;
+&lt;h2 id="what-comet-does-not-have"&gt;What Comet does not have
+&lt;/h2&gt;&lt;p&gt;There is no procedural audio and no DSP graph. Effects are a fixed set on groups, not a node graph you compose.&lt;/p&gt;
+&lt;p&gt;There is no occlusion. A sound behind a wall is as loud as a sound in front of it. You can fake it by driving the volume from a raycast, but that is a script you write, not a feature you enable.&lt;/p&gt;
+&lt;p&gt;There is no built in music sequencing or adaptive layering. Layouts get you a good part of the way towards the same feeling, but crossfading stems in time with a beat is something you build yourself.&lt;/p&gt;
+&lt;hr&gt;
+&lt;p&gt;Next Wednesday, the week before Christmas, I will write the most visual post of the year: text. Font rendering, kerning, bitmap fonts and BBCode, with colours, waves, shakes, rainbows and a custom &lt;code&gt;[snow]&lt;/code&gt; tag written for the occasion.&lt;/p&gt;
+&lt;p&gt;&lt;em&gt;Comments and questions welcome ;)&lt;/em&gt;&lt;/p&gt;</description></item></channel></rss>
